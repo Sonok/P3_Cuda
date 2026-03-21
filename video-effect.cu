@@ -11,7 +11,43 @@ constexpr int blockDimSize = 8;
     Look at convolveCPU below for more info.
 */
 __global__ void convolveGPU(float const* in, float *out, int width, int height, float const* kernel, int kernelWidth, int kernelHeight) {
-    /* your code here */
+    const int halfKernelHeight = kernelHeight / 2;
+    const int halfKernelWidth  = kernelWidth  / 2;
+    const int redChannel   = 2;
+    const int greenChannel = 1;
+    const int blueChannel  = 0;
+
+    // pixel start for thread 
+    int startRow = blockIdx.y * blockDim.y + threadIdx.y + halfKernelHeight;
+    int startCol = blockIdx.x * blockDim.x + threadIdx.x + halfKernelWidth;
+
+    // Stride across the image in case grid doesn't cover all pixels
+    int strideRow = blockDim.y * gridDim.y;
+    int strideCol = blockDim.x * gridDim.x;
+
+    for (int i = startRow; i < height - halfKernelHeight; i += strideRow) {
+        for (int j = startCol; j < width - halfKernelWidth; j += strideCol) {
+
+            float redDot = 0.0f, greenDot = 0.0f, blueDot = 0.0f;
+
+            for (int k = -halfKernelHeight; k <= halfKernelHeight; k++) {
+                for (int l = -halfKernelWidth; l <= halfKernelWidth; l++) {
+                    float kVal = kernel[(k + halfKernelHeight) * kernelWidth + (l + halfKernelWidth)];
+                    int pixelIdx = (i + k) * width * 3 + (j + l) * 3;
+
+                    redDot   += in[pixelIdx + redChannel]   * kVal;
+                    greenDot += in[pixelIdx + greenChannel] * kVal;
+                    blueDot  += in[pixelIdx + blueChannel]  * kVal;
+                }
+            }
+
+            int outIdx = i * width * 3 + j * 3;
+            out[outIdx + redChannel]   = redDot;
+            out[outIdx + greenChannel] = greenDot;
+            out[outIdx + blueChannel]  = blueDot;
+        }
+    }
+
 }
 
 /* A CPU example of the convolve kernel */
@@ -61,8 +97,9 @@ float convolveFrames(std::vector<float *> const& framesIn, std::vector<float *> 
 
     cudaEventRecord(start, 0);
     for (int i = 0; i < framesIn.size(); i += 1) {
-        convolveGPU<<<gridSize, blockSize, 0, streams[i % numStreams]>>>(framesIn.at(i), framesOut.at(i), width, height, kernel, kernelWidth, kernelHeight);
-    }
+        convolveGPU<<<gridSize, blockSize, 0, streams[i % numStreams]>>>( framesIn.at(i), framesOut.at(i), width, height, kernel, kernelWidth, kernelHeight);
+    } 
+
     cudaDeviceSynchronize();
     cudaEventRecord(stop, 0);
     cudaEventSynchronize(stop);
